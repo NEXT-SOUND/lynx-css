@@ -8,8 +8,8 @@ It has three parts:
 - **A build-time CSS converter** (`toLynxCss`) that turns the stylesheet a browser reads into one Lynx draws, answered
   for one phone.
 - **SVG helpers** that write JSX drawings as markup and make icon files drawable by Lynx's `<svg>`.
-- **iOS native elements** for what Lynx does not draw: backdrop blur, CSS blend modes, the pixels of pictures for a
-  canvas, and text fields that take `autocapitalize`.
+- **iOS and Android native elements** for what Lynx does not draw: backdrop blur, CSS blend modes, the pixels of
+  pictures for a canvas, and text fields that take `autocapitalize`.
 
 Requires Node 22.12 or later, which loads ES modules through `require`.
 
@@ -62,7 +62,9 @@ From `@fromband/lynx-css/svg-markup`:
 - `drawableMarkup(markup)` copies the stops of a linked gradient (`xlink:href="#id"`) into the gradient that links to it
   and drops `filter` references, neither of which Lynx's renderer draws.
 
-## iOS native elements
+## Native elements
+
+### iOS
 
 Add the files in `ios/` to your app target and register them with your `LynxConfig`:
 
@@ -81,6 +83,28 @@ for (name, element) in [("x-backdrop-blur", "LCBackdropBlur"), ("x-blend", "LCBl
 | `ImagePixels` module | Pixels for a canvas: `load(url, callback)` decodes a picture once, `read(width, height, draws, region)` returns RGBA bytes. | — |
 
 `LCImagePixels.h` needs to be visible to Swift through your bridging header.
+
+### Android
+
+Add `android/` to your app module's Kotlin sources, with Lynx's `xelement`, `xelement-input` and `xelement-blur-view`
+as dependencies, and register them with your `LynxViewBuilder`. The text fields keep
+Lynx's own measuring of their text:
+
+```kotlin
+builder.registerModule("ImagePixels", LCImagePixels::class.java)
+builder.addBehavior(object : Behavior("x-backdrop-blur") { override fun createUI(context: LynxContext) = LCBackdropBlur(context) })
+builder.addBehavior(object : Behavior("x-blend") { override fun createUI(context: LynxContext) = LCBlend(context) })
+val lynx = XElementBehaviors().create()
+for ((name, create) in listOf("input" to ::LCInput, "textarea" to ::LCTextArea)) {
+  val original = lynx.first { it.name == name }
+  builder.addBehavior(object : Behavior(name, original.supportUIFlatten(), original.supportCreateAsync(), original.needProcessDirection(), original.supportFragmentLayerRenderer()) {
+    override fun createUI(context: LynxContext) = create(context)
+    override fun createShadowNode() = original.createShadowNode()
+  })
+}
+```
+
+The table above holds for both systems; Android blends from API 29 and draws `<x-blend>` unblended before it.
 
 ## Tests
 

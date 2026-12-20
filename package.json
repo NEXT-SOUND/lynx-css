@@ -21,7 +21,8 @@
   },
   "files": [
     "src",
-    "ios"
+    "ios",
+    "android"
   ],
   "engines": {
     "node": ">=22.12"
