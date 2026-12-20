@@ -78,6 +78,7 @@ for (name, element) in [("x-backdrop-blur", "LCBackdropBlur"), ("x-blend", "LCBl
 | Element or module | What it does | Props |
 | --- | --- | --- |
 | `<x-backdrop-blur>` | `backdrop-filter: blur()`: blurs what lies behind it by a radius in points, with an optional fade. | `radius`, `fade-direction` (`down`, `up`, `left`, `right`), `fade-stops` |
+| `<x-clip>` | Android only: a view that draws within its `clip-path`, which Lynx on Android applies only to scroll views, images and a few other elements. On iOS every view takes `clip-path`. | — |
 | `<x-blend>` | `mix-blend-mode`: composites the element and what it holds with what lies behind it. | `mode` (a CSS blend mode, such as `hard-light`) |
 | `<input>`, `<textarea>` | Lynx's text fields with `autocapitalize`. | `autocapitalize` (`none`, `sentences`, `words`, `characters`) |
 | `ImagePixels` module | Pixels for a canvas: `load(url, callback)` decodes a picture once, `read(width, height, draws, region)` returns RGBA bytes. | — |
@@ -94,6 +95,7 @@ Lynx's own measuring of their text:
 builder.registerModule("ImagePixels", LCImagePixels::class.java)
 builder.addBehavior(object : Behavior("x-backdrop-blur") { override fun createUI(context: LynxContext) = LCBackdropBlur(context) })
 builder.addBehavior(object : Behavior("x-blend") { override fun createUI(context: LynxContext) = LCBlend(context) })
+builder.addBehavior(object : Behavior("x-clip") { override fun createUI(context: LynxContext) = LCClip(context) })
 val lynx = XElementBehaviors().create()
 for ((name, create) in listOf("input" to ::LCInput, "textarea" to ::LCTextArea)) {
   val original = lynx.first { it.name == name }
