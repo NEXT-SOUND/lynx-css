@@ -176,11 +176,13 @@ const safeArea = (value) => value.replace(/env\(safe-area-inset-(top|bottom)(?:,
 const UNDRAWABLE_IMAGE = /url\(["']?(?:data:image\/svg|\/assets\/\.\.\.)/;
 
 const ROOT_FONT_SIZE = 16;
-/** Containers are measured as the phone's width: those that set a size by one span it. */
+/** Where no element can measure its container, a container is taken as the phone's width: those that set a size by one span it. */
 const CONTAINER_UNIT = /(?<![\w.#-])(-?\d*\.?\d+)cq(i|w|h|b)\b/g;
+const containerAsScreen = (value) => value.replace(CONTAINER_UNIT, (_, count, axis) => `${count}${axis === "i" || axis === "w" ? "vw" : "vh"}`);
 /** A phone stands upright, so its larger side is its height: Lynx has no `vmax` or `vmin`, and takes its own `vh` here. */
 const uprightUnits = (value) => value.replace(/(\d)vmax\b/g, "$1vh").replace(/(\d)vmin\b/g, "$1vw");
-const inPixels = (value) => value.replace(CONTAINER_UNIT, (_, count, axis) => `${count}${axis === "i" || axis === "w" ? "vw" : "vh"}`).replace(/(?<![\w.#-])(-?\d*\.?\d+)rem\b/g, (_, count) => `${Number((parseFloat(count) * ROOT_FONT_SIZE).toFixed(4))}px`);
+const remInPixels = (value) => value.replace(/(?<![\w.#-])(-?\d*\.?\d+)rem\b/g, (_, count) => `${Number((parseFloat(count) * ROOT_FONT_SIZE).toFixed(4))}px`);
+const inPixels = (value) => remInPixels(containerAsScreen(value));
 
 const reduced = new Map();
 /** Colour functions and arithmetic worked out, for a value that holds no variable. */
@@ -397,6 +399,8 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
   const spans = [];
   const gaps = [];
   const gridClasses = [];
+  /** The classes that make an element a container, whose box the container lengths inside it follow. */
+  const containers = new Set();
   const important = [];
 
   const declare = (property, value, output) => {
@@ -439,7 +443,8 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
     if (shape) return [...tint, ["filter", shape.find((part) => part.startsWith("blur")) ?? shape[0]]];
     return shadow ? [["text-shadow", shadow[1]]] : [];
   });
-  const convert = (declaration, token) => {
+  /** With `keepsContainer` a container length stays as written, for a rule the element layer works out for the element's container. */
+  const convert = (declaration, token, keepsContainer = false) => {
     const output = [];
     declare(declaration.prop, declaration.value, output);
     return output.flatMap(([property, raw]) => {
@@ -447,7 +452,7 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
       const withInitial = raw.replace(/var\((--tw-[\w-]+)\)/g, (match, name) => (initial.has(name) ? `var(${name}, ${initial.get(name)})` : match));
       const mixes = /color-mix|light-dark/.test(withInitial);
       if (/^(?:inherit|unset|revert|revert-layer)$/.test(raw) && !INHERITED.test(property)) return [];
-      const value = reduceValue(property, inPixels(substitute(withInitial, (name) => {
+      const value = reduceValue(property, (keepsContainer ? remInPixels : inPixels)(substitute(withInitial, (name) => {
         if (!light.has(name) && !dark.has(name)) return mixes ? onlyValue(name) : undefined;
         const known = token(name);
         // A variable stays one only where its value can change as the app runs: Lynx resolves one level of them.
@@ -459,13 +464,15 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
       return [[property, remoteAssets(doubledStops(uprightUnits(safeArea(value.replace(HUGE_RADIUS, "9999px")))))]];
     });
   };
-  /** Declarations only the running app can work out: comparisons of lengths, sums over a custom property, and colours that follow the text's. */
+  /** Declarations only the running app can work out: container lengths, comparisons of lengths, sums over a custom property, and colours that follow the text's. */
   const computed = {};
   const sumsVariable = (value) => value.includes("calc(") && /var\(--(?!tw-|grid-)/.test(value);
   const masksInPixels = (property, value) => property === "mask-image" && /\dpx/.test(value);
   /** Reads a property only an element's own `style` sets (`--slot-edge`), which a rule on that element does not see. */
   const readsOwnVariable = (value) => [...value.matchAll(/var\((--(?!tw-|grid-)[\w-]+)/g)].some(([, name]) => !light.has(name) && !dark.has(name) && !runtime.has(name));
-  const isComputed = ([property, value]) => readsOwnVariable(value) || masksInPixels(property, value) || comparesLengths(value) || sumsVariable(value) || (value === "currentColor" && property !== "color");
+  /** A length of the container (`44cqw`), which only the element layer, knowing the box an element is in, can work out. */
+  const followsContainer = (property, value) => property !== "zoom" && /\dcq[wh]\b/.test(value);
+  const isComputed = ([property, value]) => followsContainer(property, value) || readsOwnVariable(value) || masksInPixels(property, value) || comparesLengths(value) || sumsVariable(value) || (value === "currentColor" && property !== "color");
   const textColors = {};
   /**
    * The custom properties each class sets, in light and in dark. The element layer works them out and writes them on the
@@ -520,12 +527,14 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
       }
       const span = declarations.find((declaration) => declaration.prop === "grid-column");
       if (span) spans.push(...spanInRow(kept, span.value));
-      const lightPairs = oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, lightToken)));
+      const subjects = kept.map(subjectOf);
+      const single = subjects.every(Boolean);
+      const lightPairs = oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, lightToken, single)));
       const gap = lightPairs.find(([property]) => property === "column-gap" || property === "gap");
       if (gap) gaps.push([kept, substitute(gap[1], lightToken)]);
       if (kept.every((selector) => SINGLE_CLASS.test(selector)) && declarations.some((declaration) => declaration.prop === "display" && declaration.value.endsWith("grid"))) gridClasses.push(...kept);
-      const darkPairs = oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, darkToken)));
-      const subjects = kept.map(subjectOf);
+      const darkPairs = oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, darkToken, single)));
+      if (single && declarations.some((declaration) => declaration.prop === "container-type" && declaration.value !== "normal")) subjects.forEach(({ name }) => containers.add(name));
       const layered = lightPairs.filter(([property]) => isLayerVariable(property));
       if (layered.length) {
         subjects.forEach((subject) => {
@@ -536,7 +545,6 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
           Object.assign(inDarkToo, Object.fromEntries(darkPairs.filter(([property]) => isLayerVariable(property))));
         });
       }
-      const single = subjects.every(Boolean);
       if (single) for (const { name } of subjects) (computed[name] ??= []).push(...lightPairs.filter(isComputed));
       const drawn = (single
         ? lightPairs.filter((pair) => !isLayerVariable(pair[0]) && !isComputed(pair))
@@ -592,6 +600,7 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
     computed: Object.fromEntries(Object.entries(computed).filter(([, pairs]) => pairs.length)),
     tokens: [allTokens(lightToken), allTokens(darkToken)],
     textColors,
+    containers: [...containers].sort(),
     dropped: Object.fromEntries(dropped),
   };
 }

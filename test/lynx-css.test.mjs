@@ -35,6 +35,20 @@ describe('toLynxCss', () => {
     assert.deepEqual(computed.h, [['height', 'calc(var(--screen-height) * 0.5)']]);
   });
 
+  test('leaves a container length for the element layer, which knows the box an element is in', () => {
+    const { css, computed } = convert('.phone{position:absolute;left:26cqw;width:44cqw}');
+    assert.deepEqual(Object.fromEntries(computed.phone), { left: '26cqw', width: '44cqw' });
+    assert.deepEqual(rulesFor(css, 'phone'), ['.phone{position:absolute}']);
+  });
+
+  test('names the classes that make a container', () => {
+    assert.deepEqual(convert('.card{container-type:size} .row{container-type:inline-size} .plain{container-type:normal}').containers, ['card', 'row']);
+  });
+
+  test('takes a container as the phone where a rule reaches more than one class', () => {
+    assert.ok(convert('.a .b{width:50cqw}').css.split('\n').includes('.a .b{width:50vw}'));
+  });
+
   test('answers media queries for the given phone', () => {
     const { css } = convert('@media (width >= 768px){.t{color:red}} @media (width < 768px){.p{color:red}}');
     assert.deepEqual(rulesFor(css, 't'), []);
