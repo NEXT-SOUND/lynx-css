@@ -1,0 +1,25 @@
+{
+  "name": "@fromband/lynx-css",
+  "version": "0.1.0",
+  "description": "Run web CSS and SVG in Lynx apps: a build-time CSS converter, SVG markup helpers and iOS native elements for blur and blend modes.",
+  "license": "MIT",
+  "author": "fromband LLC",
+  "repository": "github:NEXT-SOUND/lynx-css",
+  "type": "module",
+  "main": "src/lynx-css.cjs",
+  "exports": {
+    ".": "./src/lynx-css.cjs",
+    "./media": "./src/media.cjs",
+    "./css-math": "./src/css-math.ts",
+    "./svg-markup": "./src/svg-markup.ts"
+  },
+  "files": ["src", "ios"],
+  "engines": { "node": ">=22.18" },
+  "scripts": { "test": "node --test test/*.test.*" },
+  "dependencies": {
+    "lightningcss": "^1.33.0",
+    "postcss": "^8.5.35",
+    "postcss-selector-parser": "^7.2.1",
+    "postcss-value-parser": "^4.2.0"
+  }
+}
