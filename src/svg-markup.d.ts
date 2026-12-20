@@ -4,6 +4,7 @@ export declare function svgMarkup(tag: string, props: Record<string, unknown>): 
 export declare function strictMarkup(markup: string): string;
 /**
 * A drawing as Lynx's renderer reads it: a gradient that takes its stops from another (`xlink:href`) gets them written
-* into it, since the renderer does not follow the link, and blur filters go, since it draws none.
+* into it, since the renderer does not follow the link, each `<use>` is written out as the shape it names, and blur
+* filters go, since it draws none.
 */
 export declare function drawableMarkup(markup: string): string;

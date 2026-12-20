@@ -52,9 +52,57 @@ const FULL_GRADIENT = /<(linearGradient|radialGradient)\b([^>]*[^/>])>([\s\S]*?)
 const LINKING_GRADIENT = /<(linearGradient|radialGradient)\b([^>]*?)\/>/g;
 const LINKED = /\s(?:xlink:)?href="#([^"]+)"/;
 const ID = /\sid="([^"]+)"/;
+const USE = /<use\b([^>]*?)\/>/g;
+/** The element whose `id` is `id`, whole: its opening tag to its matching closing one. */
+function elementWithId(markup, id) {
+  const at = markup.indexOf(` id="${id}"`);
+  if (at < 0)
+    return undefined;
+  const start = markup.lastIndexOf('<', at);
+  const tag = markup.slice(start + 1).match(/^[\w:-]+/)[0];
+  const open = markup.indexOf('>', at);
+  if (markup[open - 1] === '/')
+    return markup.slice(start, open + 1);
+  let depth = 1;
+  let index = open + 1;
+  const opening = new RegExp(`<${tag}\\b[^>]*?(/?)>|</${tag}>`, 'g');
+  opening.lastIndex = index;
+  for (let found = opening.exec(markup); found; found = opening.exec(markup)) {
+    if (found[0].startsWith('</'))
+      depth -= 1;
+    else if (!found[1])
+      depth += 1;
+    if (!depth)
+      return markup.slice(start, found.index + found[0].length);
+  }
+  return undefined;
+}
+/**
+* Each `<use>` as a group holding a copy of the shape it names, with the use's own attributes: Lynx's renderer recurses
+* without end on a use inside a mask. Copies of copies are written out the same way, a few levels deep at most.
+*/
+function withoutUses(markup) {
+  let drawn = markup;
+  for (let level = 0; level < 4 && drawn.includes('<use'); level += 1) {
+    const source = drawn;
+    drawn = source.replace(USE, (whole, attributes) => {
+      const id = attributes.match(LINKED)?.[1];
+      const shape = id && elementWithId(source, id);
+      if (!shape)
+        return whole;
+      const own = attributes.replace(LINKED, '').replace(/\s(x|y)="([^"]*)"/g, '');
+      const x = attributes.match(/\sx="([^"]*)"/)?.[1] ?? '0';
+      const y = attributes.match(/\sy="([^"]*)"/)?.[1] ?? '0';
+      const moved = x !== '0' || y !== '0' ? ` transform="translate(${x} ${y})"` : '';
+      return `<g${own}${moved}>${shape.replace(ID, '')}</g>`;
+    });
+  }
+  return drawn;
+}
 /**
 * A drawing as Lynx's renderer reads it: a gradient that takes its stops from another (`xlink:href`) gets them written
-* into it, since the renderer does not follow the link, and blur filters go, since it draws none.
+* into it, since the renderer does not follow the link, each `<use>` is written out as the shape it names, and blur
+* filters go, since it draws none.
 */
 export function drawableMarkup(markup) {
   const stops = new Map();
@@ -63,7 +111,7 @@ export function drawableMarkup(markup) {
     if (id)
       stops.set(id, inner);
   }
-  return markup
+  return withoutUses(markup)
     .replace(LINKING_GRADIENT, (whole, tag, attributes) => {
     const borrowed = stops.get(attributes.match(LINKED)?.[1] ?? '');
     return borrowed ? `<${tag}${attributes.replace(LINKED, '')}>${borrowed}</${tag}>` : whole;

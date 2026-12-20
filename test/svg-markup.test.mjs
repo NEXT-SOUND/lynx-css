@@ -40,3 +40,17 @@ describe('svgMarkup', () => {
     assert.equal(svgMarkup('svg', { viewBox: '0 0 24 24' }), '<svg viewBox="0 0 24 24"></svg>');
   });
 });
+
+describe('drawableMarkup with uses', () => {
+  test('writes each use out as the shape it names, keeping its own attributes', () => {
+    const markup = '<svg><defs><g id="s"><path d="M0 0h1"/></g><mask id="m"><use href="#s" fill="white"/></mask></defs><use href="#s" fill="currentColor" mask="url(#m)"/></svg>';
+    assert.equal(
+      drawableMarkup(markup),
+      '<svg><defs><g id="s"><path d="M0 0h1"/></g><mask id="m"><g fill="white"><g><path d="M0 0h1"/></g></g></mask></defs><g fill="currentColor" mask="url(#m)"><g><path d="M0 0h1"/></g></g></svg>',
+    );
+  });
+
+  test('moves a copy by the use offset, and keeps a use that names nothing', () => {
+    assert.equal(drawableMarkup('<svg><circle id="c" r="1"/><use href="#c" x="2" y="3"/><use href="#none"/></svg>'), '<svg><circle id="c" r="1"/><g transform="translate(2 3)"><circle r="1"/></g><use href="#none"/></svg>');
+  });
+});
