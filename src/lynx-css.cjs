@@ -3,7 +3,7 @@ const selectorParser = require("postcss-selector-parser");
 const valueParser = require("postcss-value-parser");
 const { transform } = require("lightningcss");
 const { matchesMedia } = require("./media.cjs");
-const { comparesLengths, solveDeclaration } = require("./css-math.ts");
+const { comparesLengths, solveDeclaration } = require("./css-math.js");
 
 const MAX_SELECTOR_BRANCHES = 24;
 const CHROME_60 = 60 << 16;

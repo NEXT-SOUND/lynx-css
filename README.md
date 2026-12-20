@@ -11,7 +11,7 @@ It has three parts:
 - **iOS native elements** for what Lynx does not draw: backdrop blur, CSS blend modes, the pixels of pictures for a
   canvas, and text fields that take `autocapitalize`.
 
-Requires Node 22.18 or later (the TypeScript files run through Node's type stripping).
+Requires Node 22.12 or later, which loads ES modules through `require`.
 
 ## The CSS converter
 

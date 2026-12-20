@@ -10,12 +10,25 @@
   "exports": {
     ".": "./src/lynx-css.cjs",
     "./media": "./src/media.cjs",
-    "./css-math": "./src/css-math.ts",
-    "./svg-markup": "./src/svg-markup.ts"
+    "./css-math": {
+      "types": "./src/css-math.d.ts",
+      "default": "./src/css-math.js"
+    },
+    "./svg-markup": {
+      "types": "./src/svg-markup.d.ts",
+      "default": "./src/svg-markup.js"
+    }
   },
-  "files": ["src", "ios"],
-  "engines": { "node": ">=22.18" },
-  "scripts": { "test": "node --test test/*.test.*" },
+  "files": [
+    "src",
+    "ios"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.*"
+  },
   "dependencies": {
     "lightningcss": "^1.33.0",
     "postcss": "^8.5.35",

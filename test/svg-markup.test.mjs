@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { drawableMarkup, strictMarkup, svgMarkup } from '../src/svg-markup.ts';
+import { drawableMarkup, strictMarkup, svgMarkup } from '../src/svg-markup.js';
 
 describe('drawableMarkup', () => {
   test('writes the stops of a linked gradient into the gradient that links to it', () => {
