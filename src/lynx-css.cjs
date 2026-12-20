@@ -12,6 +12,9 @@ const SIDES = ["top", "right", "bottom", "left"];
 const TRANSFORM = "translate(var(--tw-translate-x, 0px), var(--tw-translate-y, 0px)) rotate(var(--tw-rotate, 0deg)) scale(var(--tw-scale-x, 1), var(--tw-scale-y, 1))";
 /** Lynx's own `block` shrinks a flex child to its content; its `linear` stacks and fills as a web block does. */
 const LYNX_DISPLAY = { "inline-flex": "flex", "inline-grid": "grid", "inline-block": "linear", inline: "linear", "flow-root": "linear", block: "linear" };
+const OWN_LAYER = "translateZ(0px)";
+/** A gradient's interpolation colour space (`to top in oklab`), which Lynx does not read. */
+const withoutColorSpace = (value) => value.replace(/\s+in\s+(?:oklab|oklch|srgb|srgb-linear|lab|lch|hsl|hwb|display-p3)(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?\b/g, "");
 const DROPPED_PROPERTIES = /^(?:-webkit-(?!line-clamp)|-moz-|-ms-|appearance|cursor|user-select|outline|content$|container|will-change|contain|overscroll|scroll|touch-action|text-rendering|font-feature|font-variation|font-synthesis|font-optical|font-kerning|color-scheme|accent-color|caret|resize|break|page-break|tab-size|hyphens|isolation|backdrop-filter|columns|column-(?!gap)|table|caption|border-collapse|border-spacing|list-style|mix-blend|mask(?!-image$)|interpolate|text-underline|text-wrap-mode|animation-timeline|view-transition|offset|forced|field-sizing|content-visibility|unicode-bidi|writing-mode|quotes|zoom|src)/;
 
 /** `[data-a="b"]`, `:disabled` and the like become classes, which the element layer adds from the same props. */
@@ -332,11 +335,13 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
   });
   const flat = postcss.parse(transform({ filename: "web.css", code: Buffer.from(answered.toString()), targets: { safari: 15 << 16 }, errorRecovery: true }).code.toString());
   const initial = new Map();
+  const uninherited = new Set();
   const dropped = new Map();
   const drop = (reason) => dropped.set(reason, (dropped.get(reason) ?? 0) + 1);
 
   flat.walkAtRules("property", (rule) => {
     rule.walkDecls("initial-value", (declaration) => initial.set(rule.params.trim(), declaration.value));
+    rule.walkDecls("inherits", (declaration) => declaration.value.trim() === "false" && uninherited.add(rule.params.trim()));
     rule.remove();
   });
   flat.walkAtRules("layer", (rule) => {
@@ -433,6 +438,8 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
   };
 
   /** Lynx draws one filter function at a time, and a drop shadow only under words. */
+  /** A rule's own transform already makes it a layer, so the one `isolation` stands for gives way to it. */
+  const oneTransform = (pairs) => (pairs.filter(([property]) => property === "transform").length > 1 ? pairs.filter(([property, value]) => property !== "transform" || value !== OWN_LAYER) : pairs);
   const oneFilter = (pairs) => pairs.flatMap(([property, value]) => {
     if (property !== "filter") return [[property, value]];
     const own = value.startsWith("var(--tw-") ? pairs.flatMap(([name, part]) => (/^--tw-(?:blur|brightness|grayscale|drop-shadow)$/.test(name) ? [part] : [])).join(" ") : value;
@@ -448,6 +455,8 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
     const output = [];
     declare(declaration.prop, declaration.value, output);
     return output.flatMap(([property, raw]) => {
+      // Lynx starts a stacking context of its own for a transform, which is what `isolation: isolate` asks for.
+      if (property === "isolation") return raw === "isolate" ? [["transform", OWN_LAYER]] : [];
       if ((property !== "zoom" && DROPPED_PROPERTIES.test(property)) || UNDRAWABLE_IMAGE.test(raw)) return [];
       const withInitial = raw.replace(/var\((--tw-[\w-]+)\)/g, (match, name) => (initial.has(name) ? `var(${name}, ${initial.get(name)})` : match));
       const mixes = /color-mix|light-dark/.test(withInitial);
@@ -461,7 +470,7 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
         runtimeTokens.add(name);
         return undefined;
       })));
-      return [[property, remoteAssets(doubledStops(uprightUnits(safeArea(value.replace(HUGE_RADIUS, "9999px")))))]];
+      return [[property, withoutColorSpace(remoteAssets(doubledStops(uprightUnits(safeArea(value.replace(HUGE_RADIUS, "9999px"))))))]];
     });
   };
   /** Declarations only the running app can work out: container lengths, comparisons of lengths, sums over a custom property, and colours that follow the text's. */
@@ -472,7 +481,7 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
   const readsOwnVariable = (value) => [...value.matchAll(/var\((--(?!tw-|grid-)[\w-]+)/g)].some(([, name]) => !light.has(name) && !dark.has(name) && !runtime.has(name));
   /** A length of the container (`44cqw`), which only the element layer, knowing the box an element is in, can work out. */
   const followsContainer = (property, value) => property !== "zoom" && /\dcq[wh]\b/.test(value);
-  const isComputed = ([property, value]) => followsContainer(property, value) || readsOwnVariable(value) || masksInPixels(property, value) || comparesLengths(value) || sumsVariable(value) || (value === "currentColor" && property !== "color");
+  const isComputed = ([property, value]) => (!property.startsWith("--") && value.includes("var(--tw-gradient-")) || followsContainer(property, value) || readsOwnVariable(value) || masksInPixels(property, value) || comparesLengths(value) || sumsVariable(value) || (value === "currentColor" && property !== "color");
   const textColors = {};
   /**
    * The custom properties each class sets, in light and in dark. The element layer works them out and writes them on the
@@ -481,7 +490,9 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
   const variables = {};
   /** The state attribute whose presence turns a class's custom properties off. */
   const variablesUnless = {};
-  const isLayerVariable = (property) => property.startsWith("--") && !property.startsWith("--tw-") && !property.startsWith("--grid-");
+  // A gradient utility sets one part of the gradient in a variable of its own, which Lynx cannot chain into the image.
+  const isGradientPart = (property) => property.startsWith("--tw-gradient-");
+  const isLayerVariable = (property) => property.startsWith("--") && ((!property.startsWith("--tw-") && !property.startsWith("--grid-")) || isGradientPart(property));
   /** A colour and then its `@supports` version: only the later one ever shows. */
   const push = (list, selector, given) => {
     // Lynx has no balanced wrapping; the element layer reads it from the cascade and balances the lines itself.
@@ -529,11 +540,11 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
       if (span) spans.push(...spanInRow(kept, span.value));
       const subjects = kept.map(subjectOf);
       const single = subjects.every(Boolean);
-      const lightPairs = oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, lightToken, single)));
+      const lightPairs = oneTransform(oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, lightToken, single))));
       const gap = lightPairs.find(([property]) => property === "column-gap" || property === "gap");
       if (gap) gaps.push([kept, substitute(gap[1], lightToken)]);
       if (kept.every((selector) => SINGLE_CLASS.test(selector)) && declarations.some((declaration) => declaration.prop === "display" && declaration.value.endsWith("grid"))) gridClasses.push(...kept);
-      const darkPairs = oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, darkToken, single)));
+      const darkPairs = oneTransform(oneFilter(declarations.filter((declaration) => declaration.parent).flatMap((declaration) => convert(declaration, darkToken, single))));
       if (single && declarations.some((declaration) => declaration.prop === "container-type" && declaration.value !== "normal")) subjects.forEach(({ name }) => containers.add(name));
       const layered = lightPairs.filter(([property]) => isLayerVariable(property));
       if (layered.length) {
@@ -601,6 +612,7 @@ function toLynxCss(source, { viewport, contentWidth, usedClasses, alwaysMatching
     tokens: [allTokens(lightToken), allTokens(darkToken)],
     textColors,
     containers: [...containers].sort(),
+    uninherited: [...uninherited].filter(isGradientPart).sort(),
     dropped: Object.fromEntries(dropped),
   };
 }

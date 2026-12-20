@@ -72,3 +72,20 @@ describe('toLynxCss', () => {
     assert.deepEqual(rulesFor(css, 'kept'), ['.kept{color:red}']);
   });
 });
+
+test("isolation makes a layer of its own through a transform, which a rule's own transform already does", () => {
+  const { css } = convert(".a{isolation:isolate}.b{isolation:isolate;transform:rotate(7deg)}.c{isolation:auto}");
+  assert.match(css, /\.a\{transform:translateZ\(0px\)\}/);
+  assert.match(css, /\.b\{transform:rotate\(7deg\)\}/);
+  assert.doesNotMatch(css, /\.c\{/);
+});
+
+test("a gradient's parts go to the element layer, which chains them into the image, and none is handed on", () => {
+  const source = '@property --tw-gradient-from{syntax:"<color>";inherits:false;initial-value:#0000}.bg-linear-to-t{--tw-gradient-position:to top in oklab;background-image:linear-gradient(var(--tw-gradient-stops))}.from-a{--tw-gradient-from:#000;--tw-gradient-stops:var(--tw-gradient-from) 0%,#0000 100%}';
+  const { css, computed, variables, uninherited } = convert(source);
+  assert.deepEqual(computed["bg-linear-to-t"], [["background-image", "linear-gradient(var(--tw-gradient-stops))"]]);
+  assert.equal(variables["bg-linear-to-t"][0]["--tw-gradient-position"], "to top");
+  assert.equal(variables["from-a"][0]["--tw-gradient-from"], "#000");
+  assert.doesNotMatch(css, /tw-gradient/);
+  assert.deepEqual(uninherited, ["--tw-gradient-from"]);
+});
